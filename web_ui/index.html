@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Multi-Agent Coordinator</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --surface: #1a1d27;
+      --surface2: #22263a;
+      --border: #2d3454;
+      --accent: #6c8aff;
+      --accent2: #4fd1c5;
+      --green: #48bb78;
+      --yellow: #ecc94b;
+      --red: #fc8181;
+      --text: #e2e8f0;
+      --text2: #94a3b8;
+      --text3: #64748b;
+      --radius: 10px;
+      --font: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: var(--bg); color: var(--text); font-family: var(--font); min-height: 100vh; }
+    a { color: var(--accent); text-decoration: none; }
+
+    /* ── Header ── */
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      padding: 14px 24px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      position: sticky; top: 0; z-index: 100;
+    }
+    header .logo { font-size: 18px; font-weight: 700; color: var(--text); }
+    header .logo span { color: var(--accent); }
+    header .subtitle { color: var(--text3); font-size: 13px; }
+    .header-right { margin-left: auto; display: flex; align-items: center; gap: 12px; }
+    .refresh-btn {
+      background: var(--surface2); border: 1px solid var(--border);
+      color: var(--text2); padding: 5px 12px; border-radius: 6px;
+      cursor: pointer; font-size: 12px;
+    }
+    .refresh-btn:hover { border-color: var(--accent); color: var(--accent); }
+    .live-dot {
+      width: 8px; height: 8px; border-radius: 50%;
+      background: var(--green);
+      animation: pulse 2s infinite;
+    }
+    .live-dot.offline { background: var(--text3); animation: none; }
+    @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.3} }
+
+    /* ── Layout ── */
+    .layout { display: grid; grid-template-columns: 280px 1fr 320px; gap: 0; height: calc(100vh - 57px); }
+
+    /* ── Left: Agents & Status ── */
+    .sidebar { background: var(--surface); border-right: 1px solid var(--border); overflow-y: auto; padding: 16px; }
+    .panel-title { font-size: 11px; font-weight: 600; color: var(--text3); text-transform: uppercase; letter-spacing: .08em; margin-bottom: 12px; }
+
+    .agent-card {
+      background: var(--surface2); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 12px; margin-bottom: 8px;
+      cursor: pointer; transition: border-color .2s;
+    }
+    .agent-card:hover { border-color: var(--accent); }
+    .agent-card.active { border-color: var(--accent); background: rgba(108,138,255,.08); }
+    .agent-card .name { font-weight: 600; font-size: 14px; margin-bottom: 4px; display: flex; align-items: center; gap: 6px; }
+    .agent-card .unread { font-size: 11px; color: var(--text3); }
+    .agent-card .unread span { color: var(--accent); font-weight: 600; }
+    .agent-card .status-row { margin-top: 6px; display: flex; align-items: center; gap: 4px; font-size: 11px; color: var(--text3); }
+    .agent-card .status-row .dot { width: 6px; height: 6px; border-radius: 50%; }
+    .dot.online { background: var(--green); }
+    .dot.offline { background: var(--text3); }
+    .dot.attention { background: var(--yellow); }
+
+    .stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 16px; }
+    .stat-card { background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; padding: 12px; text-align: center; }
+    .stat-card .val { font-size: 22px; font-weight: 700; color: var(--accent); }
+    .stat-card .label { font-size: 11px; color: var(--text3); margin-top: 2px; }
+
+    .kind-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+    .kind-tag { background: var(--surface2); border: 1px solid var(--border); border-radius: 20px; padding: 3px 10px; font-size: 11px; color: var(--text2); }
+    .kind-tag strong { color: var(--accent2); }
+
+    /* ── Center: Message Stream ── */
+    .stream-panel { display: flex; flex-direction: column; overflow: hidden; }
+    .stream-header { padding: 12px 16px; border-bottom: 1px solid var(--border); background: var(--surface); display: flex; align-items: center; gap: 8px; }
+    .stream-header h2 { font-size: 14px; font-weight: 600; }
+    .stream-header .ts { font-size: 11px; color: var(--text3); margin-left: auto; }
+    .message-list { flex: 1; overflow-y: auto; padding: 16px; }
+    .message-list::-webkit-scrollbar { width: 4px; }
+    .message-list::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+    .msg {
+      margin-bottom: 12px; animation: fadeIn .2s ease;
+    }
+    @keyframes fadeIn { from{opacity:0;transform:translateY(4px)} }
+    .msg .meta { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-size: 12px; color: var(--text3); }
+    .msg .meta .from { color: var(--accent); font-weight: 600; }
+    .msg .meta .time { margin-left: auto; }
+    .msg .meta .kind-badge { background: var(--surface2); border: 1px solid var(--border); border-radius: 4px; padding: 1px 6px; font-size: 10px; }
+    .msg .meta .kind-badge.task { color: var(--yellow); border-color: rgba(236,201,75,.3); }
+    .msg .meta .kind-badge.ack { color: var(--green); border-color: rgba(72,187,120,.3); }
+    .msg .bubble {
+      background: var(--surface2); border: 1px solid var(--border);
+      border-radius: var(--radius); padding: 10px 14px; font-size: 13px;
+      line-height: 1.6;
+    }
+    .msg.broadcast .bubble { border-left: 3px solid var(--accent); }
+    .msg.task .bubble { border-left: 3px solid var(--yellow); }
+    .msg.own .bubble { background: rgba(108,138,255,.1); border-color: rgba(108,138,255,.3); }
+    .msg .reply-tag { font-size: 11px; color: var(--text3); margin-bottom: 4px; display: flex; align-items: center; gap: 4px; }
+    .msg .reply-tag::before { content: "↩"; }
+    .msg .to-line { font-size: 11px; color: var(--text3); margin-bottom: 4px; }
+    .msg .to-line span { color: var(--accent2); }
+    .msg .title { font-weight: 600; color: var(--yellow); margin-bottom: 4px; }
+    .msg .outcome { font-size: 11px; color: var(--green); background: rgba(72,187,120,.1); border-radius: 4px; padding: 3px 8px; margin-top: 6px; display: inline-block; }
+    .msg .flags { margin-top: 6px; display: flex; gap: 4px; flex-wrap: wrap; }
+    .flag { font-size: 10px; border-radius: 4px; padding: 1px 6px; }
+    .flag.attention { background: rgba(236,201,75,.15); color: var(--yellow); }
+    .flag.reply { background: rgba(108,138,255,.15); color: var(--accent); }
+
+    .empty-stream { text-align: center; padding: 60px 20px; color: var(--text3); font-size: 13px; }
+    .empty-stream .icon { font-size: 40px; margin-bottom: 12px; opacity: .4; }
+
+    /* ── Right: Compose ── */
+    .compose-panel { border-left: 1px solid var(--border); background: var(--surface); display: flex; flex-direction: column; overflow: hidden; }
+    .compose-header { padding: 12px 16px; border-bottom: 1px solid var(--border); }
+    .compose-header h2 { font-size: 14px; font-weight: 600; }
+    .compose-form { padding: 16px; flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+    .form-group { display: flex; flex-direction: column; gap: 4px; }
+    .form-group label { font-size: 11px; color: var(--text3); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+    .form-group input, .form-group textarea, .form-group select {
+      background: var(--surface2); border: 1px solid var(--border);
+      border-radius: 6px; padding: 8px 10px; color: var(--text);
+      font-size: 13px; font-family: var(--font); outline: none;
+      transition: border-color .2s;
+    }
+    .form-group input:focus, .form-group textarea:focus, .form-group select:focus { border-color: var(--accent); }
+    .form-group textarea { resize: vertical; min-height: 80px; }
+    .form-group select { cursor: pointer; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .chip {
+      background: var(--surface2); border: 1px solid var(--border);
+      border-radius: 20px; padding: 4px 10px; font-size: 12px;
+      cursor: pointer; color: var(--text2); transition: all .15s;
+    }
+    .chip:hover { border-color: var(--accent); color: var(--accent); }
+    .chip.selected { background: rgba(108,138,255,.15); border-color: var(--accent); color: var(--accent); }
+    .form-flags { display: flex; gap: 12px; }
+    .toggle-label { display: flex; align-items: center; gap: 6px; cursor: pointer; font-size: 12px; color: var(--text2); }
+    .toggle-label input[type=checkbox] { accent-color: var(--accent); cursor: pointer; }
+    .btn-row { display: flex; gap: 8px; }
+    .btn {
+      flex: 1; padding: 9px; border-radius: 8px; border: none;
+      font-size: 13px; font-weight: 600; cursor: pointer; transition: all .15s;
+      font-family: var(--font);
+    }
+    .btn-primary { background: var(--accent); color: #fff; }
+    .btn-primary:hover { background: #5a7ae0; }
+    .btn-primary:disabled { background: var(--border); color: var(--text3); cursor: not-allowed; }
+    .btn-ghost { background: transparent; border: 1px solid var(--border); color: var(--text2); }
+    .btn-ghost:hover { border-color: var(--text2); color: var(--text); }
+
+    .divider { border: none; border-top: 1px solid var(--border); margin: 4px 0; }
+    .section-label { font-size: 11px; color: var(--text3); font-weight: 600; text-transform: uppercase; letter-spacing: .05em; margin: 4px 0; }
+
+    /* ── Toast ── */
+    .toast {
+      position: fixed; bottom: 20px; right: 20px; z-index: 999;
+      background: var(--surface2); border: 1px solid var(--border);
+      border-radius: 8px; padding: 10px 16px; font-size: 13px;
+      color: var(--text); animation: slideIn .2s ease;
+      max-width: 300px;
+    }
+    .toast.success { border-color: var(--green); }
+    .toast.error { border-color: var(--red); }
+    @keyframes slideIn { from{opacity:0;transform:translateY(10px)} }
+
+    /* ── Loading ── */
+    .skeleton { background: linear-gradient(90deg, var(--surface2) 25%, var(--border) 50%, var(--surface2) 75%); background-size: 200% 100%; animation: shimmer 1.5s infinite; border-radius: 6px; }
+    @keyframes shimmer { 0%{background-position:200% 0} 100%{background-position:-200% 0} }
+
+    /* ── Responsive ── */
+    @media (max-width: 900px) {
+      .layout { grid-template-columns: 1fr; }
+      .compose-panel { display: none; }
+    }
+  </style>
+</head>
+<body>
+
+<!-- Header -->
+<header>
+  <div class="logo">CCCC <span>//</span> Coordinator</div>
+  <div class="subtitle">Multi-Agent Shared Ledger</div>
+  <div class="header-right">
+    <div class="live-dot" id="liveDot" title="实时连接"></div>
+    <span style="font-size:12px;color:var(--text3)" id="statusText">连接中...</span>
+    <button class="refresh-btn" onclick="refresh()">⟳ 刷新</button>
+  </div>
+</header>
+
+<div class="layout">
+
+  <!-- Left: Agents & Stats -->
+  <aside class="sidebar">
+    <div class="panel-title">组状态</div>
+    <div class="stat-grid">
+      <div class="stat-card">
+        <div class="val" id="totalEvents">—</div>
+        <div class="label">总事件数</div>
+      </div>
+      <div class="stat-card">
+        <div class="val" id="activeAgents">—</div>
+        <div class="label">活跃 Agent</div>
+      </div>
+    </div>
+
+    <div class="kind-tags" id="kindTags"></div>
+
+    <hr class="divider" style="margin:16px 0">
+    <div class="panel-title">Agent 列表</div>
+    <div id="agentList"></div>
+
+    <hr class="divider" style="margin:16px 0">
+    <div class="panel-title">快速操作</div>
+    <button class="btn btn-ghost" style="width:100%;margin-bottom:6px" onclick="showInbox()">📥 查看收件箱</button>
+    <button class="btn btn-ghost" style="width:100%" onclick="initLedger()">⚙️ 初始化 Ledger</button>
+  </aside>
+
+  <!-- Center: Message Stream -->
+  <main class="stream-panel">
+    <div class="stream-header">
+      <h2>📋 Ledger 消息流</h2>
+      <span class="ts" id="lastUpdate"></span>
+    </div>
+    <div class="message-list" id="messageList">
+      <div class="empty-stream">
+        <div class="icon">📭</div>
+        <div>暂无消息</div>
+        <div style="margin-top:8px;font-size:12px">从右侧发送第一条消息开始协作</div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Right: Compose -->
+  <aside class="compose-panel">
+    <div class="compose-header">
+      <h2>✉️ 发送消息</h2>
+    </div>
+    <div class="compose-form">
+      <div class="form-group">
+        <label>发送者 (from)</label>
+        <input type="text" id="fromAgent" placeholder="例如: alpha" value="">
+      </div>
+
+      <hr class="divider">
+
+      <div class="form-group">
+        <label>接收者 (to)</label>
+        <div class="chips">
+          <span class="chip" data-to="">广播全组</span>
+          <span class="chip" data-to="@peers">@peers</span>
+        </div>
+        <input type="text" id="toInput" placeholder="指定 agent_id，留空广播" style="margin-top:6px">
+      </div>
+
+      <div class="form-group">
+        <label>消息内容</label>
+        <textarea id="msgText" placeholder="输入消息内容..."></textarea>
+      </div>
+
+      <div class="form-flags">
+        <label class="toggle-label">
+          <input type="checkbox" id="replyRequired">
+          🔔 要求回复确认
+        </label>
+        <label class="toggle-label">
+          <input type="checkbox" id="priority">
+          ⚠️ 高优先级
+        </label>
+      </div>
+
+      <hr class="divider">
+
+      <div class="form-group">
+        <label>快捷模板</label>
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button class="chip" onclick="useTemplate('task')">📋 任务卡片</button>
+          <button class="chip" onclick="useTemplate('review')">🔍 代码审查</button>
+          <button class="chip" onclick="useTemplate('notify')">📢 广播通知</button>
+        </div>
+      </div>
+
+      <div class="btn-row" style="margin-top:auto">
+        <button class="btn btn-ghost" onclick="clearForm()">清空</button>
+        <button class="btn btn-primary" id="sendBtn" onclick="sendMessage()">发送</button>
+      </div>
+
+      <div id="sendResult" style="font-size:12px;color:var(--text3);margin-top:4px;min-height:16px"></div>
+    </div>
+  </aside>
+</div>
+
+<div id="toast" class="toast" style="display:none"></div>
+
+<script>
+  // ── Config ──────────────────────────────────────────────
+  const API = '/api';
+  let autoRefresh = null;
+  let lastEventCount = 0;
+
+  // ── Templates ────────────────────────────────────────────
+  const templates = {
+    task: { text: '📋 新任务：请在今天完成 [任务描述]', priority: true, replyRequired: true },
+    review: { text: '🔍 代码审查请求：\n请审查以下文件是否存在问题：\n- auth.py\n- main.py', replyRequired: true },
+    notify: { text: '📢 全组通知：[填写通知内容]', to: '' },
+  };
+
+  function useTemplate(key) {
+    const t = templates[key];
+    if (!t) return;
+    document.getElementById('msgText').value = t.text;
+    document.getElementById('replyRequired').checked = t.replyRequired || false;
+    document.getElementById('priority').checked = t.priority || false;
+    if (t.to !== undefined) document.getElementById('toInput').value = t.to || '';
+  }
+
+  function clearForm() {
+    document.getElementById('msgText').value = '';
+    document.getElementById('toInput').value = '';
+    document.getElementById('replyRequired').checked = false;
+    document.getElementById('priority').checked = false;
+    document.querySelectorAll('.chip[data-to]').forEach(c => c.classList.remove('selected'));
+    document.getElementById('sendResult').textContent = '';
+  }
+
+  // Chip selection
+  document.querySelectorAll('.chip[data-to]').forEach(chip => {
+    chip.addEventListener('click', () => {
+      document.querySelectorAll('.chip[data-to]').forEach(c => c.classList.remove('selected'));
+      chip.classList.add('selected');
+      document.getElementById('toInput').value = chip.dataset.to;
+    });
+  });
+
+  // ── API helpers ──────────────────────────────────────────
+  async function api(path, method='GET', body=null) {
+    const opts = { method, headers: {'Content-Type':'application/json'} };
+    if (body) opts.body = JSON.stringify(body);
+    const r = await fetch(API + path, opts);
+    return r.json();
+  }
+
+  // ── Toast ────────────────────────────────────────────────
+  function toast(msg, type='info') {
+    const el = document.getElementById('toast');
+    el.textContent = msg;
+    el.className = `toast ${type}`;
+    el.style.display = 'block';
+    clearTimeout(el._tid);
+    el._tid = setTimeout(() => el.style.display = 'none', 3000);
+  }
+
+  // ── Render ───────────────────────────────────────────────
+  function renderMessages(events) {
+    const list = document.getElementById('messageList');
+    if (!events.length) {
+      list.innerHTML = `<div class="empty-stream"><div class="icon">📭</div><div>暂无消息</div></div>`;
+      return;
+    }
+    list.innerHTML = events.map(ev => {
+      const d = ev.data || {};
+      const kind = ev.kind || 'chat.message';
+      const isOwn = (document.getElementById('fromAgent').value || '').toLowerCase() === (ev.by || '').toLowerCase();
+      const toDisplay = (d.to || []).join(', ') || '🌐 广播';
+      const title = d.title ? `<div class="title">${escHtml(d.title)}</div>` : '';
+      const outcome = d.outcome ? `<div class="outcome">✓ ${escHtml(d.outcome)}</div>` : '';
+      const flags = [];
+      if (d.reply_required) flags.push('<span class="flag reply">🔔 需回复</span>');
+      if (d.priority === 'attention') flags.push('<span class="flag attention">⚠️ 高优先级</span>');
+      const replyTag = d.reply_to ? `<div class="reply-tag">回复 #${ev.data.reply_to.slice(0,16)}...</div>` : '';
+      const time = new Date(ev.ts || ev.timestamp).toLocaleTimeString('zh-CN', {hour:'2-digit',minute:'2-digit',second:'2-digit'});
+      const kindClass = kind === 'task.create' ? 'task' : kind === 'chat.ack' ? 'ack' : '';
+      const kindLabel = {chat:'💬', 'task.create':'📋', 'chat.ack':'✓', system:'⚙️'}[kind] || '💬';
+      return `<div class="msg ${kindClass} ${isOwn ? 'own' : ''} broadcast">
+        <div class="meta">
+          <span class="from">${escHtml(ev.by || '?')}</span>
+          <span class="kind-badge ${kind === 'task.create' ? 'task' : ''}">${kindLabel} ${kind}</span>
+          ${flags.length ? `<div class="flags">${flags.join('')}</div>` : ''}
+          <span class="time">${time}</span>
+        </div>
+        <div class="bubble">
+          ${replyTag}
+          ${d.quote_text ? `<div class="reply-tag">"${escHtml(d.quote_text.slice(0,60))}..."</div>` : ''}
+          ${title}
+          <div>${escHtml(d.text || d.msg || '')}</div>
+          ${outcome}
+        </div>
+        <div class="to-line">→ <span>${escHtml(toDisplay)}</span></div>
+      </div>`;
+    }).join('');
+    // scroll to bottom
+    list.scrollTop = list.scrollHeight;
+  }
+
+  function renderStatus(data) {
+    document.getElementById('totalEvents').textContent = data.total_events ?? '—';
+    const agents = data.agents || {};
+    document.getElementById('activeAgents').textContent = Object.keys(agents).length;
+
+    // Kind tags
+    const kinds = data.event_kinds || {};
+    const tagsEl = document.getElementById('kindTags');
+    tagsEl.innerHTML = Object.entries(kinds).map(([k, v]) =>
+      `<span class="kind-tag"><strong>${v}</strong> × ${escHtml(k)}</span>`
+    ).join('');
+
+    // Agent list
+    const listEl = document.getElementById('agentList');
+    const hasUnread = Object.values(agents).some(a => (a.unread_count || 0) > 0);
+    listEl.innerHTML = Object.entries(agents).length
+      ? Object.entries(agents).map(([aid, a]) => `
+          <div class="agent-card" onclick="showAgentInbox('${escHtml(aid)}')">
+            <div class="name">👤 ${escHtml(aid)}</div>
+            <div class="unread">未读 <span>${a.unread_count ?? 0}</span> 条</div>
+            <div class="status-row">
+              <div class="dot ${(a.unread_count || 0) > 0 ? 'online' : 'offline'}"></div>
+              <span>${a.last_ts ? '最后阅读: ' + new Date(a.last_ts).toLocaleTimeString() : '未阅读'}</span>
+            </div>
+          </div>
+        `).join('')
+      : '<div style="color:var(--text3);font-size:12px;text-align:center;padding:20px">暂无 Agent 数据<br>发送消息后自动出现</div>';
+  }
+
+  function escHtml(s) {
+    if (!s) return '';
+    return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  }
+
+  // ── Data fetch ───────────────────────────────────────────
+  async function refresh() {
+    try {
+      const [ledgerData, statusData] = await Promise.all([
+        api('/ledger'),
+        api('/status'),
+      ]);
+      const events = ledgerData.events || [];
+      renderMessages(events);
+      renderStatus(statusData);
+      lastEventCount = events.length;
+      document.getElementById('lastUpdate').textContent = `更新: ${new Date().toLocaleTimeString()}`;
+      document.getElementById('statusText').textContent = '实时';
+      document.getElementById('liveDot').classList.remove('offline');
+    } catch(e) {
+      document.getElementById('statusText').textContent = '连接失败';
+      document.getElementById('liveDot').classList.add('offline');
+    }
+  }
+
+  async function showAgentInbox(agentId) {
+    try {
+      const data = await api(`/inbox?agent_id=${encodeURIComponent(agentId)}`);
+      const messages = data.messages || [];
+      if (!messages.length) {
+        toast(`${agentId} 的收件箱暂无未读消息`, 'info');
+        return;
+      }
+      // 渲染到主消息流
+      const fakeEvents = messages.map(m => ({
+        id: m.id, by: m.from, kind: m.kind, ts: m.ts,
+        data: { text: m.text, title: m.title, outcome: m.outcome,
+                reply_required: m.reply_required, priority: m.priority,
+                to: ['@inbox'] }
+      }));
+      renderMessages([...fakeEvents, ...(lastEventCount ? [] : [])]);
+      toast(`${agentId} 收件箱: ${messages.length} 条未读`, 'success');
+    } catch(e) {
+      toast('收件箱加载失败: ' + e.message, 'error');
+    }
+  }
+
+  function showInbox() {
+    const from = document.getElementById('fromAgent').value.trim();
+    if (!from) { toast('请先填写发送者名字', 'error'); return; }
+    showAgentInbox(from);
+  }
+
+  async function initLedger() {
+    try {
+      const r = await api('/init', 'POST', {});
+      toast('Ledger 初始化成功', 'success');
+      refresh();
+    } catch(e) { toast('初始化失败: ' + e.message, 'error'); }
+  }
+
+  // ── Send ─────────────────────────────────────────────────
+  async function sendMessage() {
+    const from = document.getElementById('fromAgent').value.trim();
+    if (!from) { toast('请填写发送者名字', 'error'); return; }
+    const text = document.getElementById('msgText').value.trim();
+    if (!text) { toast('消息内容不能为空', 'error'); return; }
+
+    const toRaw = document.getElementById('toInput').value.trim();
+    const to = toRaw ? toRaw.split(',').map(s => s.trim()).filter(Boolean) : [];
+    const replyRequired = document.getElementById('replyRequired').checked;
+    const priority = document.getElementById('priority').checked ? 'attention' : 'normal';
+
+    const btn = document.getElementById('sendBtn');
+    btn.disabled = true;
+    btn.textContent = '发送中...';
+
+    try {
+      const result = await api('/send', 'POST', { text, by: from, to, reply_required: replyRequired, priority });
+      if (result.error) throw new Error(result.error);
+      document.getElementById('sendResult').textContent = `✓ 已发送 (ID: ${(result.event_id || '').slice(0,20)}...)`;
+      toast('消息已发送', 'success');
+      setTimeout(() => { document.getElementById('sendResult').textContent = ''; }, 3000);
+      clearForm();
+      document.getElementById('fromAgent').value = from;
+      refresh();
+    } catch(e) {
+      toast('发送失败: ' + e.message, 'error');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = '发送';
+    }
+  }
+
+  // ── Init ─────────────────────────────────────────────────
+  document.addEventListener('DOMContentLoaded', () => {
+    refresh();
+    // auto-refresh every 3s
+    autoRefresh = setInterval(refresh, 3000);
+    // Try localStorage for last used fromAgent
+    const saved = localStorage.getItem('coord_from');
+    if (saved) document.getElementById('fromAgent').value = saved;
+    document.getElementById('fromAgent').addEventListener('change', e => {
+      localStorage.setItem('coord_from', e.target.value);
+    });
+  });
+</script>
+</body>
+</html>
